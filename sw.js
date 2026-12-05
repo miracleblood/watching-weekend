@@ -1,6 +1,6 @@
 // Einfacher Service Worker: App-Dateien offline verfügbar machen
-const CACHE = 'watching-weekend-v10';
-const FILES = ['./', './index.html', './style.css', './app.js', './manifest.json', './icon.svg',
+const CACHE = 'watching-weekend-v11';
+const FILES = ['./', './index.html', './style.css', './app.js', './manifest.json', './icons/icon-maskable-512.png',
   './icons/icon-180.png', './icons/icon-192.png', './icons/icon-512.png'];
 
 self.addEventListener('install', e => {

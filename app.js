@@ -180,6 +180,63 @@ async function loadTable(key) {
   return (await safe(() => getJSON(`https://api.openligadb.de/getbltable/${l.code}/${season}`, 'tbl_' + key, 30), 'tbl_' + key)) ?? [];
 }
 
+// Bundesliga-Torschützen mit Verein (aus allen Toren der Saison berechnet, Eigentore zählen nicht)
+async function loadScorers() {
+  const season = new Date().getMonth() >= 6 ? new Date().getFullYear() : new Date().getFullYear() - 1;
+  const key = 'scorers' + season, hit = cache[key];
+  if (hit && Date.now() - hit.t < 60 * 60000) return hit.data;
+  try {
+    const res = await fetch(`https://api.openligadb.de/getmatchdata/bl1/${season}`);
+    if (!res.ok) throw new Error(res.status);
+    const players = {};
+    for (const m of await res.json()) {
+      let p1 = 0, p2 = 0;
+      const goals = [...(m.goals ?? [])].sort((a, b) => (a.scoreTeam1 + a.scoreTeam2) - (b.scoreTeam1 + b.scoreTeam2));
+      for (const g of goals) {
+        const team = g.scoreTeam1 > p1 ? m.team1 : m.team2;
+        p1 = g.scoreTeam1; p2 = g.scoreTeam2;
+        if (g.isOwnGoal || !g.goalGetterName) continue;
+        const id = g.goalGetterID || g.goalGetterName;
+        const p = (players[id] ??= { name: g.goalGetterName, goals: 0 });
+        p.goals++;
+        p.teamId = team.teamId; p.team = team.shortName || team.teamName; p.icon = team.teamIconUrl;
+      }
+    }
+    const list = Object.values(players).sort((a, b) => b.goals - a.goals || a.name.localeCompare(b.name));
+    list.forEach((p, i) => p.rank = i && list[i - 1].goals === p.goals ? list[i - 1].rank : i + 1);
+    cache[key] = { t: Date.now(), data: list };
+    try { localStorage.setItem('c_' + key, JSON.stringify(cache[key])); } catch {}
+    return list;
+  } catch { return cache[key]?.data ?? []; }
+}
+
+// Torschützenliste: Top 3, dazu Niclas Füllkrug und der zweitbeste Werder-Torschütze hervorgehoben
+function scorersCard(list) {
+  if (!list.length) return '';
+  const isFk = p => /f[üu]llkrug/i.test(p.name);
+  const werder = list.filter(p => p.teamId === CFG.teams.svw.id && !isFk(p));
+  const fk = list.find(isFk);
+  const second = werder[0];                        // bester Werder-Torschütze nach Füllkrug
+  const highlight = new Set([fk, second].filter(Boolean));
+  const shown = [...new Set([...list.slice(0, 3), ...highlight])].sort((a, b) => list.indexOf(a) - list.indexOf(b));
+  let rows = '', prev = -1;
+  for (const p of shown) {
+    const i = list.indexOf(p);
+    if (i - prev > 1) rows += '<tr class="gap"><td colspan="4">···</td></tr>';
+    const name = isFk(p) ? 'Niclas Füllkrug' : p.name;
+    rows += `<tr class="${isFk(p) ? 'fk' : p === second ? 'own' : ''} ${i < 3 ? 't-top' : ''}">
+      <td class="tp">${p.rank}</td>
+      <td class="tl">${p.icon ? `<img src="${esc(p.icon)}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">` : ''}</td>
+      <td class="tn"><b>${esc(name)}</b><span class="sc-team">${esc(p.team)}</span></td>
+      <td class="tpts">${p.goals}</td></tr>`;
+    prev = i;
+  }
+  return `<h2 class="comp">⚽<span>Torschützen Bundesliga</span></h2>
+    <div class="card table-card"><table class="league scorers">
+      <thead><tr><th>#</th><th></th><th class="tn">Spieler</th><th>Tore</th></tr></thead>
+      <tbody>${rows}</tbody></table></div>`;
+}
+
 // Status einer Session: vorbei / läuft / kommt
 const sessionState = s => {
   const now = Date.now(), start = s.dt.getTime(), end = start + s.dur * 60000;
@@ -367,6 +424,29 @@ const DARTS_ROUND_CODE = { '1': 0, '2': 1, '3': 2, '4': 3, QF: 4, SF: 5, F: 6 };
 const EN_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 let dartsPart = null;   // gewählter Teil des Turnierbaums: 0–7 = Sektion, 'fin' = Finalrunde
 
+// Länderkürzel aus Wikipedia (IOC-Stil) → Flaggen-Code für flagcdn
+const IOC_ISO = {
+  ENG: 'gb-eng', SCO: 'gb-sct', WAL: 'gb-wls', NIR: 'gb-nir', GBR: 'gb', IRL: 'ie', NED: 'nl', GER: 'de', BEL: 'be',
+  AUT: 'at', SUI: 'ch', POL: 'pl', CZE: 'cz', HUN: 'hu', CRO: 'hr', ESP: 'es', POR: 'pt', FRA: 'fr', ITA: 'it',
+  SWE: 'se', NOR: 'no', FIN: 'fi', DEN: 'dk', LAT: 'lv', LVA: 'lv', LTU: 'lt', LIT: 'lt', EST: 'ee', TUR: 'tr',
+  USA: 'us', CAN: 'ca', ARG: 'ar', BRA: 'br', AUS: 'au', NZL: 'nz', JPN: 'jp', CHN: 'cn', HKG: 'hk', MAC: 'mo',
+  PHI: 'ph', PHL: 'ph', SGP: 'sg', IND: 'in', KEN: 'ke', RSA: 'za', BHR: 'bh', KOR: 'kr', THA: 'th', MAS: 'my',
+  SVK: 'sk', SLO: 'si', SRB: 'rs', ROU: 'ro', BUL: 'bg', GRE: 'gr', UKR: 'ua', ISL: 'is', GIB: 'gi', MEX: 'mx',
+};
+const dartsFlag = code => {
+  const iso = IOC_ISO[code];
+  return iso ? `<img class="d-flag" src="https://flagcdn.com/w40/${iso}.png" alt="${esc(code)}" title="${esc(code)}" loading="lazy">` : '';
+};
+// Spieler → Land aus der Teilnehmerliste ({{flagathlete|[[Name]]|ENG}}) und dem Turnierbaum (flag=POL)
+// Namen vergleichbar machen (Jesús = Jesus, O’Connor = O'Connor)
+const nameKey = s => String(s ?? '').replace(/[łŁ]/g, 'l').replace(/[øØ]/g, 'o').replace(/[đĐ]/g, 'd').replace(/ß/g, 'ss').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z]/gi, '').toLowerCase();
+function parseDartsNations(wt) {
+  const map = {};
+  for (const m of wt.matchAll(/\{\{flagathlete\|((?:\[\[[^\]]*\]\]|[^|}])+)\|([A-Z]{3})/g)) map[nameKey(wikiText(m[1]))] = m[2];
+  for (const m of wt.matchAll(/PDCFlag\|(?:txt=)?([^|}=]+)\|(?:flag=)?([A-Z]{3})[|}]/g)) map[nameKey(wikiText(m[1]))] ??= m[2];
+  return map;
+}
+
 // Die WM läuft von Mitte Dezember bis Anfang Januar und heißt nach dem Jahr des Finales
 const dartsYear = (d = new Date()) => d.getMonth() >= 6 ? d.getFullYear() + 1 : d.getFullYear();
 
@@ -446,6 +526,8 @@ function parseBracketBlock(block) {
           p = p.trim();
           if (/^avg=/.test(p)) slot.avg = p.slice(4);
           else if (/^txt=/.test(p)) slot.name = wikiText(p.slice(4));
+          else if (/^flag=/.test(p)) slot.flag = p.slice(5);
+          else if (/^[A-Z]{3}$/.test(p)) slot.flag = p;     // Länderkürzel ohne "flag="
           else if (p && !p.includes('=') && !/^(#invoke:\w+|PDCFlag)$/i.test(p)) slot.name = wikiText(p);
         });
       } else slot.name = wikiText(raw);
@@ -519,6 +601,10 @@ async function loadDarts() {
   const seeds = {};
   rounds[0].forEach(M => [M.a, M.b].forEach(p => { if (p?.seed && p.seed !== 'Q') seeds[p.name] = p.seed; }));
   schedule.forEach(m => { m.p1.seed = seeds[m.p1.name] ?? ''; m.p2.seed = seeds[m.p2.name] ?? ''; });
+  // Landesflaggen an alle Spieler hängen
+  const nations = parseDartsNations(wt);
+  schedule.forEach(m => { m.p1.nat = nations[nameKey(m.p1.name)]; m.p2.nat = nations[nameKey(m.p2.name)]; });
+  rounds.forEach(list => list.forEach(M => [M.a, M.b].forEach(p => { if (p) p.nat = nations[nameKey(p.name)] ?? p.flag; })));
   const champion = rounds[6][0].win?.name ?? null;
   return { year, schedule, rounds, champion };
 }
@@ -537,7 +623,7 @@ function dartsSessions(schedule) {
 
 function dartsPlayer(p, right = false) {
   const seed = p.seed ? `<span class="d-seed">${esc(p.seed)}</span>` : '';
-  const name = p.name ? esc(p.name) : '<i class="tbd">offen</i>';
+  const name = p.name ? `${esc(p.name)}${dartsFlag(p.nat)}` : '<i class="tbd">offen</i>';
   const avg = p.avg ? `<span class="d-avg">Ø ${esc(p.avg)}</span>` : '';
   return `<div class="d-pl ${right ? 'r' : ''} ${p.win ? 'win' : ''}"><span class="d-name">${right ? '' : seed}${name}${right ? seed : ''}</span>${avg}</div>`;
 }
@@ -565,7 +651,7 @@ function bracketMatch(M) {
   const line = (p, sc) => {
     if (!p) return `<div class="bp"><span class="sd"></span><span class="nm tbd">offen</span><span class="sc"></span></div>`;
     return `<div class="bp ${M.win && M.win === p ? 'win' : M.win ? 'lose' : ''}">
-      <span class="sd">${esc(p.seed && p.seed !== '&nbsp;' ? p.seed : '')}</span><span class="nm">${esc(p.name)}</span><span class="sc">${sc ?? ''}</span></div>`;
+      <span class="sd">${esc(p.seed && p.seed !== '&nbsp;' ? p.seed : '')}</span><span class="nm">${esc(p.name)}</span>${dartsFlag(p.nat)}<span class="sc">${sc ?? ''}</span></div>`;
   };
   const when = !M.win && M.dt ? `<div class="bm-when">${fmtDate(M.dt)} · ${fmtTime(M.dt)}</div>` : '';
   return `<div class="bm ${M.win ? 'done' : ''}">${line(M.a, M.sa)}${line(M.b, M.sb)}${when}</div>`;
@@ -813,7 +899,8 @@ const pages = {
   },
 
   async fussball() {
-    const [matches, table] = await Promise.all([loadMatches(footballTeam), loadTable(footballTeam)]);
+    const [matches, table, scorers] = await Promise.all([loadMatches(footballTeam), loadTable(footballTeam),
+      footballTeam === 'svw' ? loadScorers() : []]);
     const seg = Object.entries(CFG.teams).map(([k, t]) =>
       `<button class="seg-btn ${k === footballTeam ? 'active' : ''}" data-team="${k}">${esc(t.name)}</button>`).join('');
     // Beide Teams gleiches Layout: nach Wettbewerb gruppiert, mit Icon
@@ -823,6 +910,7 @@ const pages = {
     }).join('');
     return `<div class="seg">${seg}</div>
       ${tableCard(table, footballTeam)}
+      ${scorersCard(scorers)}
       ${list || '<div class="card">Keine kommenden Spiele gefunden</div>'}`;
   },
 
@@ -946,8 +1034,9 @@ function applyTheme() {
   const theme = currentTab === 'f1' ? 'f1' : currentTab === 'darts' ? 'darts'
     : (['fussball', 'watching'].includes(currentTab) && footballTeam === 'lfc') ? 'lfc' : 'svw';
   document.body.dataset.theme = theme;
-  const colors = { svw: '#0b4d32', lfc: '#a5001c', f1: '#000000', darts: '#0e0e0e' };
-  document.querySelector('meta[name=theme-color]').content = colors[theme];
+  // Statusleiste in der Farbe des Seitenhintergrunds → kein farbiger/weißer Balken oben
+  const colors = { svw: '#f2faf5', lfc: '#fdf3f4', f1: '#000000', darts: '#0e0e0e' };
+  document.querySelector('meta[name=theme-color]').content = currentTab === 'home' ? '#000000' : colors[theme];
 }
 
 // ---------- Navigation ----------
@@ -955,22 +1044,20 @@ async function render(force = false) {
   if (force) Object.values(cache).forEach(c => c.t = 0);
   applyTheme();
   updateBgLogos();
-  const btn = document.getElementById('refresh');
-  btn.classList.add('spin');
-  if (!view.innerHTML) view.innerHTML = '<div class="loading">Lade Termine …</div>';
+  // Statt Kopfleiste nur die Überschrift der Ansicht
+  const title = `<h1 class="page-title">${PAGE_TITLES[currentTab]}</h1>`;
+  if (!view.innerHTML) view.innerHTML = title + '<div class="loading">Lade Termine …</div>';
   const token = ++renderToken;   // nur das zuletzt angeforderte Ergebnis anzeigen
   let html;
   try {
     html = await pages[currentTab]();
   } catch (e) {
     console.error(e);
-    html = '<div class="err">Daten konnten nicht geladen werden. Internet prüfen und ⟳ drücken.</div>';
+    html = '<div class="err">Daten konnten nicht geladen werden. Internet prüfen und zum Aktualisieren nach unten ziehen.</div>';
   }
-  if (token === renderToken) {
-    view.innerHTML = html;
-    btn.classList.remove('spin');
-  }
+  if (token === renderToken) view.innerHTML = title + html;
 }
+const PAGE_TITLES = { home: 'Start', f1: 'Formel 1', fussball: 'Fußball', darts: 'Darts-WM', watching: 'Watching', kalender: 'Kalender', wetter: 'Wetter' };
 let renderToken = 0;
 
 // Ziehen zum Aktualisieren (oben auf der Seite nach unten ziehen)
@@ -1057,7 +1144,6 @@ view.addEventListener('click', e => {
   });
 })();
 
-document.getElementById('refresh').addEventListener('click', () => render(true));
 
 // Live-Countdowns; ist ein Timer abgelaufen, springt die Ansicht zur nächsten Session/zum nächsten Spiel
 let lastDay = new Date().toDateString();

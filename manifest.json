@@ -2,7 +2,7 @@
   "id": "./",
   "name": "Watching Weekend",
   "short_name": "Watching Weekend",
-  "description": "Termine für F1, Werder Bremen, Liverpool, Zusammenfassungen & Wetter",
+  "description": "Termine für F1, Werder Bremen, Liverpool, Darts-WM, Zusammenfassungen & Wetter",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
@@ -13,7 +13,6 @@
   "icons": [
     { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
     { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
-    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
-    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ]
 }
