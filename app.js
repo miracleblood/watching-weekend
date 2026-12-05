@@ -405,6 +405,20 @@ function nextBgLogo() {
   bgIndex = next;
 }
 
+// ---------- Fußball: Logo des gewählten Vereins als Hintergrund ----------
+const TEAM_BG = {
+  svw: 'https://upload.wikimedia.org/wikipedia/commons/b/be/SV-Werder-Bremen-Logo.svg',
+  lfc: 'https://r2.thesportsdb.com/images/media/team/badge/kfaher1737969724.png',
+};
+function updateTeamBg() {
+  const box = document.getElementById('team-bg');
+  const on = currentTab === 'fussball';
+  document.body.classList.toggle('team-bg-on', on);
+  if (!on) return;
+  const src = TEAM_BG[footballTeam];
+  if (box.dataset.src !== src) { box.dataset.src = src; box.innerHTML = `<img src="${src}" alt="" decoding="async">`; }
+}
+
 async function loadWeather() {
   return Promise.all(CFG.places.map(async p => {
     const url = `https://api.open-meteo.com/v1/forecast?latitude=${p.lat}&longitude=${p.lon}` +
@@ -798,12 +812,14 @@ const pages = {
       wmTime ? loadDarts().catch(() => null) : null]);
     const next = [svw[0], lfc[0]].filter(Boolean).sort((a, b) => a.dt - b.dt);
     const dartsCard = darts ? dartsHomeCard(darts) : '';
+    const push = await pushBox();
     return `
       <div class="sections">
         <section class="home-box"><h2 class="box-title">🏎️ Nächstes Rennen</h2>${raceCard(f1.next, false)}</section>
         <section class="home-box"><h2 class="box-title">⚽ Nächste Spiele</h2>${next.map(m => matchCard(m, { label: 'comp', withTeam: true })).join('') || '<div class="card">Keine Spiele gefunden</div>'}</section>
         ${dartsCard ? `<section class="home-box"><h2 class="box-title">🎯 Darts-WM</h2>${dartsCard}</section>` : ''}
         <section class="home-box"><h2 class="box-title">🌤️ Wetter jetzt</h2>${weather.map(p => weatherCard(p, true)).join('')}</section>
+        ${push}
       </div>`;
   },
 
@@ -1047,6 +1063,7 @@ async function render(force = false) {
   if (force) Object.values(cache).forEach(c => c.t = 0);
   applyTheme();
   updateBgLogos();
+  updateTeamBg();
   // Statt Kopfleiste nur die Überschrift der Ansicht
   const title = `<h1 class="page-title">${PAGE_TITLES[currentTab]}</h1>`;
   if (!view.innerHTML) view.innerHTML = title + '<div class="loading">Lade Termine …</div>';
@@ -1175,8 +1192,82 @@ function dailyRefresh() {
 
 // Beim Zurückkehren in die App: neuer Tag → alles neu, sonst nur Ansicht auffrischen
 document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) clearBadge();
   if (!document.hidden && !dailyRefresh()) render();
 });
+
+// ---------- Push-Erinnerungen (30 Min. vor F1, Werder, Liverpool) ----------
+// Der Cloudflare-Worker (Ordner push-worker) prüft alle 5 Minuten die Termine und schickt die Mitteilung.
+const PUSH_URL = 'PUSH_URL_PLACEHOLDER';
+const VAPID_PUBLIC = 'BKBbMLFYUpCIG-lVFCk-ugRCjmmZXNsdmUAwcFPelFgPuhCABijslGLfHjGM5XLDBRBhDNNbaWc4HgC7kUnx2vM';
+
+function clearBadge() {
+  navigator.clearAppBadge?.().catch(() => {});
+  navigator.serviceWorker?.getRegistration().then(reg => reg?.getNotifications().then(ns => ns.forEach(n => n.close()))).catch(() => {});
+}
+
+async function pushState() {
+  const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+  const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent);
+  if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window))
+    return isIOS && !standalone ? 'install' : 'unsupported';
+  if (Notification.permission === 'denied') return 'denied';
+  const reg = await navigator.serviceWorker.getRegistration();
+  const sub = await reg?.pushManager.getSubscription();
+  return sub ? 'on' : 'off';
+}
+
+async function enablePush() {
+  const perm = await Notification.requestPermission();   // muss direkt nach dem Tippen kommen (iPhone)
+  if (perm !== 'granted') return render();
+  const reg = await navigator.serviceWorker.ready;
+  const key = Uint8Array.from(atob(VAPID_PUBLIC.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+  const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+  const res = await fetch(PUSH_URL + '/subscribe', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(sub) });
+  if (!res.ok) throw new Error('Anmeldung fehlgeschlagen');
+  render();
+}
+
+async function disablePush() {
+  const reg = await navigator.serviceWorker.getRegistration();
+  const sub = await reg?.pushManager.getSubscription();
+  if (sub) {
+    await fetch(PUSH_URL + '/unsubscribe', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(sub) }).catch(() => {});
+    await sub.unsubscribe();
+  }
+  render();
+}
+
+async function pushBox() {
+  if (PUSH_URL.includes('PLACEHOLDER')) return '';   // Push-Dienst noch nicht eingerichtet
+  const st = await pushState().catch(() => 'unsupported');
+  const text = {
+    on: '<b>Aktiv ✓</b><div class="sub">Mitteilung 30 Min. vor F1 (Qualifying, Sprint, Rennen), Werder- und Liverpool-Spielen.</div>',
+    off: '<div class="sub">Mitteilung aufs Handy 30 Minuten vor F1, Werder und Liverpool, mit rotem Symbol am App-Icon.</div>',
+    install: '<div class="sub">Auf dem iPhone gehen Mitteilungen nur, wenn die App über <b>Teilen → Zum Home-Bildschirm</b> installiert ist und von dort geöffnet wird.</div>',
+    denied: '<div class="sub">Mitteilungen sind blockiert. In den iPhone-Einstellungen → Mitteilungen → Watching Weekend erlauben.</div>',
+    unsupported: '<div class="sub">Dieses Gerät/dieser Browser unterstützt keine Mitteilungen.</div>',
+  }[st];
+  const btn = st === 'off' ? '<button class="push-btn" data-push="on">🔔 Erinnerungen aktivieren</button>'
+    : st === 'on' ? '<button class="push-btn off" data-push="off">Ausschalten</button>' : '';
+  return `<section class="home-box push-box"><h2 class="box-title">🔔 Erinnerungen</h2><div class="card">${text}${btn}</div></section>`;
+}
+
+view.addEventListener('click', async e => {
+  const b = e.target.closest('[data-push]');
+  if (!b) return;
+  b.disabled = true; b.textContent = '…';
+  try { b.dataset.push === 'on' ? await enablePush() : await disablePush(); }
+  catch (err) { console.error(err); b.textContent = 'Fehler – nochmal versuchen'; b.disabled = false; }
+});
+
+// Aus einer Mitteilung geöffnet (…/#f1): passenden Tab zeigen
+if (location.hash && PAGE_TITLES[location.hash.slice(1)]) {
+  currentTab = location.hash.slice(1);
+  document.querySelectorAll('.tabbar button').forEach(x => x.classList.toggle('active', x.dataset.tab === currentTab));
+  history.replaceState(null, '', location.pathname);
+}
+clearBadge();
 
 // Installierbar / offline
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
