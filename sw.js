@@ -1,5 +1,5 @@
-// Einfacher Service Worker: App-Dateien offline verfügbar machen
-const CACHE = 'watching-weekend-v11';
+﻿// Einfacher Service Worker: App-Dateien offline verfÃ¼gbar machen
+const CACHE = 'watching-weekend-v12';
 const FILES = ['./', './index.html', './style.css', './app.js', './manifest.json', './icons/icon-maskable-512.png',
   './icons/icon-180.png', './icons/icon-192.png', './icons/icon-512.png'];
 

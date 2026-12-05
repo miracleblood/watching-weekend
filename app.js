@@ -689,12 +689,12 @@ function wx(code) {
 }
 
 // ---------- Render-Bausteine ----------
-function matchCard(m, { label = 'round', withTeam = false } = {}) {
+function matchCard(m, { label = 'round', withTeam = false, icon = false } = {}) {
   const img = src => src ? `<img src="${esc(src)}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">` : '';
-  const head = label === 'comp'
+  const head = (icon ? COMP_ICON[m.comp] ?? '' : '') + (label === 'comp'
     ? `${withTeam ? esc(CFG.teams[m.team].name) + ' · ' : ''}${esc(m.comp)}${m.round ? ' · ' + esc(m.round) : ''}`
-    : esc(m.round);
-  return `<div class="match-card ${m.team}">
+    : esc(m.round));
+  return `<div class="match-card ${m.team} ${icon && m.comp === 'Champions League' ? 'cl' : ''}">
     <div class="mc-head"><span>${head}</span><span class="mc-ha">${m.isHome ? 'Heim' : 'Auswärts'}</span></div>
     <div class="mc-body">
       <div class="team">${img(m.homeLogo)}<span>${esc(m.home)}</span></div>
@@ -800,10 +800,10 @@ const pages = {
     const dartsCard = darts ? dartsHomeCard(darts) : '';
     return `
       <div class="sections">
-        <section><h2>Nächstes Rennen</h2>${raceCard(f1.next, false)}</section>
-        <section><h2>Nächste Spiele</h2>${next.map(m => matchCard(m, { label: 'comp', withTeam: true })).join('') || '<div class="card">Keine Spiele gefunden</div>'}</section>
-        ${dartsCard ? `<section><h2>Darts-WM</h2>${dartsCard}</section>` : ''}
-        <section><h2>Wetter jetzt</h2>${weather.map(p => weatherCard(p, true)).join('')}</section>
+        <section class="home-box"><h2 class="box-title">🏎️ Nächstes Rennen</h2>${raceCard(f1.next, false)}</section>
+        <section class="home-box"><h2 class="box-title">⚽ Nächste Spiele</h2>${next.map(m => matchCard(m, { label: 'comp', withTeam: true })).join('') || '<div class="card">Keine Spiele gefunden</div>'}</section>
+        ${dartsCard ? `<section class="home-box"><h2 class="box-title">🎯 Darts-WM</h2>${dartsCard}</section>` : ''}
+        <section class="home-box"><h2 class="box-title">🌤️ Wetter jetzt</h2>${weather.map(p => weatherCard(p, true)).join('')}</section>
       </div>`;
   },
 
@@ -903,11 +903,14 @@ const pages = {
       footballTeam === 'svw' ? loadScorers() : []]);
     const seg = Object.entries(CFG.teams).map(([k, t]) =>
       `<button class="seg-btn ${k === footballTeam ? 'active' : ''}" data-team="${k}">${esc(t.name)}</button>`).join('');
-    // Beide Teams gleiches Layout: nach Wettbewerb gruppiert, mit Icon
-    const list = COMPS.map(c => {
-      const g = matches.filter(m => m.comp === c);
-      return g.length ? `<h2 class="comp">${COMP_ICON[c]}<span>${esc(c)}</span></h2><div class="match-list-grid">${g.map(m => matchCard(m)).join('')}</div>` : '';
-    }).join('');
+    // Werder: nach Wettbewerb gruppiert. Liverpool: alle Spiele nach Datum, Champions League dazwischen
+    const list = footballTeam === 'lfc'
+      ? (matches.length ? `<h2 class="comp">${COMP_ICON['Premier League']}${COMP_ICON['Champions League']}<span>Nächste Spiele</span></h2>
+          <div class="match-list-grid">${matches.map(m => matchCard(m, { label: 'comp', icon: true })).join('')}</div>` : '')
+      : COMPS.map(c => {
+        const g = matches.filter(m => m.comp === c);
+        return g.length ? `<h2 class="comp">${COMP_ICON[c]}<span>${esc(c)}</span></h2><div class="match-list-grid">${g.map(m => matchCard(m)).join('')}</div>` : '';
+      }).join('');
     return `<div class="seg">${seg}</div>
       ${tableCard(table, footballTeam)}
       ${scorersCard(scorers)}
