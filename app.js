@@ -308,14 +308,13 @@ async function loadCalendarEvents() {
 }
 
 // ---------- Hintergrund (Startseite): Ferrari- und Werder-Logo im Wechsel ----------
-// Alle 5 Sekunden wechselt das Logo; beim Wechsel verschwimmt das Bild wie eine Wasseroberfläche.
+// Alle 5 Sekunden wechselt das Logo; beide verschwimmen sanft ineinander.
 const BG_LOGOS = [
   { src: 'https://upload.wikimedia.org/wikipedia/de/c/c0/Scuderia_Ferrari_Logo.svg', tint: '#6e0000', alt: 'Scuderia Ferrari' },
   { src: 'https://upload.wikimedia.org/wikipedia/commons/b/be/SV-Werder-Bremen-Logo.svg', tint: '#06321f', alt: 'SV Werder Bremen' },
 ];
 const BG_INTERVAL = 5000;     // Wechsel alle 5 Sekunden
-const RIPPLE_MS = 1800;       // Dauer des Wasser-Effekts
-let bgTimer = null, bgIndex = 0, rippleFrame = null;
+let bgTimer = null, bgIndex = 0;
 
 function updateBgLogos() {
   const box = document.getElementById('bg-video');
@@ -323,7 +322,6 @@ function updateBgLogos() {
   document.body.classList.toggle('has-bg', want);
   if (!want) {
     clearInterval(bgTimer); bgTimer = null;
-    cancelAnimationFrame(rippleFrame);
     box.innerHTML = '';
     return;
   }
@@ -331,12 +329,6 @@ function updateBgLogos() {
   bgIndex = 0;
   box.style.setProperty('--tint', BG_LOGOS[0].tint);
   box.innerHTML = `
-    <svg class="water-defs" width="0" height="0" aria-hidden="true">
-      <filter id="water" x="-20%" y="-20%" width="140%" height="140%">
-        <feTurbulence id="water-turb" type="fractalNoise" baseFrequency="0.012 0.035" numOctaves="2" seed="7" result="noise"/>
-        <feDisplacementMap id="water-disp" in="SourceGraphic" in2="noise" scale="0" xChannelSelector="R" yChannelSelector="G"/>
-      </filter>
-    </svg>
     <div class="logo-stage">
       ${BG_LOGOS.map((l, i) => `<img class="bg-logo ${i === 0 ? 'show' : ''}" src="${l.src}" alt="${l.alt}" decoding="async">`).join('')}
     </div>`;
@@ -347,32 +339,13 @@ function nextBgLogo() {
   const box = document.getElementById('bg-video');
   const stage = box.querySelector('.logo-stage');
   if (!stage || document.hidden) return;
+  // Beide Logos verschwimmen sanft ineinander (Unschärfe + Überblenden per CSS)
   const imgs = stage.querySelectorAll('.bg-logo');
   const next = (bgIndex + 1) % BG_LOGOS.length;
-  const swap = () => {
-    imgs[bgIndex].classList.remove('show');
-    imgs[next].classList.add('show');
-    box.style.setProperty('--tint', BG_LOGOS[next].tint);
-    bgIndex = next;
-  };
-  // Bei "Bewegung reduzieren" nur sanft überblenden
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return swap();
-
-  const turb = box.querySelector('#water-turb'), disp = box.querySelector('#water-disp');
-  stage.classList.add('rippling');
-  const t0 = performance.now();
-  let swapped = false;
-  const step = now => {
-    const t = Math.min(1, (now - t0) / RIPPLE_MS);
-    const wave = Math.sin(Math.PI * t);                       // 0 → 1 → 0
-    disp.setAttribute('scale', (wave * 80).toFixed(1));       // Stärke der Verzerrung
-    const f = 0.012 + 0.008 * Math.sin(t * Math.PI * 6);      // wandernde Wellen
-    turb.setAttribute('baseFrequency', `${f.toFixed(4)} ${(f * 2.6).toFixed(4)}`);
-    if (!swapped && t >= 0.4) { swapped = true; swap(); }
-    if (t < 1) rippleFrame = requestAnimationFrame(step);
-    else { disp.setAttribute('scale', '0'); stage.classList.remove('rippling'); }
-  };
-  rippleFrame = requestAnimationFrame(step);
+  imgs[bgIndex].classList.remove('show');
+  imgs[next].classList.add('show');
+  box.style.setProperty('--tint', BG_LOGOS[next].tint);
+  bgIndex = next;
 }
 
 async function loadWeather() {
@@ -383,6 +356,239 @@ async function loadWeather() {
     const data = await safe(() => getJSON(url, 'wx_' + p.name, 15), 'wx_' + p.name);
     return { ...p, data };
   }));
+}
+
+// ---------- Darts-WM (PDC, Alexandra Palace) ----------
+// Quelle: englischer Wikipedia-Artikel "<Jahr> PDC World Darts Championship" (Spielplan + Turnierbaum, wird live gepflegt)
+const DARTS_ROUNDS = ['1. Runde', '2. Runde', '3. Runde', 'Achtelfinale', 'Viertelfinale', 'Halbfinale', 'Finale'];
+const DARTS_BEST_OF = [5, 5, 7, 7, 9, 11, 13];
+const DARTS_NEED = DARTS_BEST_OF.map(b => (b + 1) / 2);         // Sätze zum Sieg
+const DARTS_ROUND_CODE = { '1': 0, '2': 1, '3': 2, '4': 3, QF: 4, SF: 5, F: 6 };
+const EN_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+let dartsPart = null;   // gewählter Teil des Turnierbaums: 0–7 = Sektion, 'fin' = Finalrunde
+
+// Die WM läuft von Mitte Dezember bis Anfang Januar und heißt nach dem Jahr des Finales
+const dartsYear = (d = new Date()) => d.getMonth() >= 6 ? d.getFullYear() + 1 : d.getFullYear();
+
+async function loadDartsText(year) {
+  const page = encodeURIComponent(`${year} PDC World Darts Championship`);
+  const url = `https://en.wikipedia.org/w/api.php?action=parse&page=${page}&prop=wikitext&format=json&formatversion=2&redirects=1&origin=*`;
+  const data = await safe(() => getJSON(url, 'darts' + year, 15), 'darts' + year);
+  return data?.parse?.wikitext ?? null;
+}
+
+// Wiki-Text → lesbarer Name
+const wikiText = s => String(s ?? '')
+  .replace(/\[\[(?:[^\]|]*\|)?([^\]]*)\]\]/g, '$1').replace(/\{\{[^{}]*\}\}/g, '')
+  .replace(/<[^>]+>/g, '').replace(/'{2,}/g, '').replace(/&nbsp;/g, ' ').trim();
+// Zell-Attribute wie 'rowspan="4" |' oder 'style="…" |' entfernen
+const stripAttrs = c => c.replace(/^\s*(?:[a-z-]+\s*=\s*(?:"[^"]*"|[^\s|]+)\s*)+\|(?!\|)/i, '').trim();
+
+function parseScore(c) {
+  const m = c.match(/dart score\|(\d+)\|(\d+)/i) || wikiText(c).match(/^(\d+)\s*[–-]\s*(\d+)$/);
+  return m ? [+m[1], +m[2]] : null;
+}
+function parsePlayerCell(c) {
+  c = stripAttrs(c);
+  const avg = c.match(/(\d{2,3}\.\d{2})\s*$/);
+  return { name: wikiText(avg ? c.slice(0, avg.index) : c), avg: avg ? avg[1] : '' };
+}
+
+// Spielplan: Tage → Sessions → Spiele
+function parseDartsSchedule(wt, year) {
+  const start = wt.search(/^==\s*Schedule\s*==\s*$/m);
+  if (start < 0) return [];
+  const rest = wt.slice(start + 5);
+  const end = rest.search(/^==[^=]/m);
+  const sec = end < 0 ? rest : rest.slice(0, end);
+  const matches = [];
+  let day = null, time = null, round = 0;
+  for (const line of sec.split('\n')) {
+    const h = line.match(/title=\s*[A-Za-z]+,?\s*(\d{1,2})\s+([A-Za-z]+)(?:\s+(\d{4}))?/);
+    if (h) {
+      const mo = EN_MONTHS.indexOf(h[2]);
+      day = { d: +h[1], mo, y: h[3] ? +h[3] : (mo === 11 ? year - 1 : year) };
+      continue;
+    }
+    const s = line.match(/session[^(]*\((\d{1,2}):(\d{2})/i);
+    if (s && day) { time = [+s[1], +s[2]]; continue; }
+    if (!day || !time || !/^\|[^-+}]/.test(line) || !line.includes('||')) continue;
+    const cells = line.replace(/^\|\s*/, '').split('||');
+    const no = wikiText(cells[0]);
+    if (!/^\d+$/.test(no)) continue;
+    let i = 1;
+    const rc = stripAttrs(cells[1] ?? '');
+    if (rc in DARTS_ROUND_CODE) { round = DARTS_ROUND_CODE[rc]; i = 2; }
+    const p1 = parsePlayerCell(cells[i] ?? ''), sc = parseScore(cells[i + 1] ?? ''), p2 = parsePlayerCell(cells[i + 2] ?? '');
+    const need = DARTS_NEED[round];
+    const done = !!sc && Math.max(...sc) >= need;
+    matches.push({
+      no: +no, round, sc, done,
+      dt: new Date(Date.UTC(day.y, day.mo, day.d, time[0], time[1])),   // Zeiten im Artikel in GMT
+      p1: { ...p1, win: done && sc[0] > sc[1] }, p2: { ...p2, win: done && sc[1] > sc[0] },
+    });
+  }
+  return matches;
+}
+
+// Turnierbaum: 8 Sektionen à 16 Spieler + Finalrunde (Viertelfinale bis Finale)
+function parseBracketBlock(block) {
+  const out = {};
+  for (const m of block.matchAll(/\|[ \t]*RD(\d)-(seed|team|score)0?(\d+)[ \t]*=[ \t]*([^\n]*)/g)) {
+    const [, rd, field, n, raw] = m;
+    const slot = ((out[rd] ??= [])[+n - 1] ??= { seed: '', name: '', avg: '', score: null });
+    if (field === 'seed') slot.seed = wikiText(raw);
+    else if (field === 'score') slot.score = /^\s*\d+\s*$/.test(wikiText(raw)) ? +wikiText(raw) : null;
+    else {
+      const tpl = raw.match(/\{\{([^{}]*)\}\}/);
+      if (tpl) {
+        tpl[1].split('|').forEach(p => {
+          p = p.trim();
+          if (/^avg=/.test(p)) slot.avg = p.slice(4);
+          else if (/^txt=/.test(p)) slot.name = wikiText(p.slice(4));
+          else if (p && !p.includes('=') && !/^(#invoke:\w+|PDCFlag)$/i.test(p)) slot.name = wikiText(p);
+        });
+      } else slot.name = wikiText(raw);
+    }
+  }
+  return out;
+}
+
+function parseDartsBracket(wt, schedule) {
+  const rounds = DARTS_ROUNDS.map((_, r) => Array.from({ length: 64 >> r }, () => ({ a: null, b: null, sa: null, sb: null })));
+  const blocks = (type) => [...wt.matchAll(new RegExp(`\\{\\{#invoke:bracket\\|${type}`, 'g'))]
+    .map(m => wt.slice(m.index, wt.indexOf('\n}}', m.index)));
+  const put = (r, idx, slots) => {
+    for (let j = 0; j < slots.length / 2; j++) {
+      const A = slots[2 * j], B = slots[2 * j + 1], M = rounds[r][idx + j];
+      if (!M) continue;
+      if (A?.name) { M.a = A; M.sa = A.score; }
+      if (B?.name) { M.b = B; M.sb = B.score; }
+    }
+  };
+  blocks('16TeamBracket').slice(0, 8).forEach((blk, k) => {
+    const rd = parseBracketBlock(blk);
+    for (let r = 0; r < 4; r++) put(r, k * (8 >> r), rd[r + 1] ?? []);
+  });
+  const fin = blocks('8TeamBracket')[0];
+  if (fin) { const rd = parseBracketBlock(fin); for (let r = 0; r < 3; r++) put(r + 4, 0, rd[r + 1] ?? []); }
+
+  const key = (x, y) => [x, y].map(s => s.toLowerCase()).sort().join('|');
+  const sched = new Map(schedule.filter(m => m.p1.name && m.p2.name).map(m => [m.round + ':' + key(m.p1.name, m.p2.name), m]));
+  const winner = M => {
+    if (M.sa == null || M.sb == null) return null;
+    const need = DARTS_NEED[M.r];
+    return M.sa >= need && M.sa > M.sb ? M.a : M.sb >= need && M.sb > M.sa ? M.b : null;
+  };
+  rounds.forEach((list, r) => list.forEach((M, j) => {
+    M.r = r;
+    // Spieler aus der Vorrunde nachtragen, falls der Baum noch leer ist
+    if (r > 0) {
+      if (!M.a) { const w = winner(rounds[r - 1][2 * j]); if (w) M.a = { ...w, avg: '', score: null }; }
+      if (!M.b) { const w = winner(rounds[r - 1][2 * j + 1]); if (w) M.b = { ...w, avg: '', score: null }; }
+    }
+    // Ergebnis/Termin aus dem Spielplan ergänzen
+    if (M.a && M.b) {
+      const s = sched.get(r + ':' + key(M.a.name, M.b.name));
+      if (s) {
+        M.dt = s.dt;
+        if (M.sa == null && s.sc) {
+          const same = s.p1.name.toLowerCase() === M.a.name.toLowerCase();
+          [M.sa, M.sb] = same ? s.sc : [s.sc[1], s.sc[0]];
+        }
+      }
+    }
+    M.win = winner(M);
+  }));
+  // Ohne Ergebnis (z. B. kampflos weiter): Sieger ist, wer in der nächsten Runde steht
+  rounds.slice(0, -1).forEach((list, r) => list.forEach((M, j) => {
+    if (M.win) return;
+    const N = rounds[r + 1][j >> 1], names = [N.a?.name, N.b?.name];
+    M.win = names.includes(M.a?.name) ? M.a : names.includes(M.b?.name) ? M.b : null;
+  }));
+  return rounds;
+}
+
+async function loadDarts() {
+  let year = dartsYear(), wt = await loadDartsText(year);
+  if (!wt) { year -= 1; wt = await loadDartsText(year); }   // neuer Artikel fehlt noch → letzte WM
+  if (!wt) return null;
+  const schedule = parseDartsSchedule(wt, year);
+  const rounds = parseDartsBracket(wt, schedule);
+  // Seeds aus dem Baum an die Spiele im Spielplan hängen
+  const seeds = {};
+  rounds[0].forEach(M => [M.a, M.b].forEach(p => { if (p?.seed && p.seed !== 'Q') seeds[p.name] = p.seed; }));
+  schedule.forEach(m => { m.p1.seed = seeds[m.p1.name] ?? ''; m.p2.seed = seeds[m.p2.name] ?? ''; });
+  const champion = rounds[6][0].win?.name ?? null;
+  return { year, schedule, rounds, champion };
+}
+
+// Darts: Spiele nach Session (gleiche Startzeit) gruppieren
+function dartsSessions(schedule) {
+  const map = new Map();
+  schedule.forEach(m => { const k = m.dt.getTime(); if (!map.has(k)) map.set(k, []); map.get(k).push(m); });
+  return [...map.entries()].sort((a, b) => a[0] - b[0]).map(([t, ms]) => {
+    const dt = new Date(t), now = Date.now();
+    const done = ms.every(m => m.done) || now - dt > 12 * 3600e3;   // alte Session = vorbei (auch bei kampflosen Spielen)
+    const live = !done && dt <= now && now - dt < 6 * 3600e3;
+    return { dt, matches: ms, done, live };
+  });
+}
+
+function dartsPlayer(p, right = false) {
+  const seed = p.seed ? `<span class="d-seed">${esc(p.seed)}</span>` : '';
+  const name = p.name ? esc(p.name) : '<i class="tbd">offen</i>';
+  const avg = p.avg ? `<span class="d-avg">Ø ${esc(p.avg)}</span>` : '';
+  return `<div class="d-pl ${right ? 'r' : ''} ${p.win ? 'win' : ''}"><span class="d-name">${right ? '' : seed}${name}${right ? seed : ''}</span>${avg}</div>`;
+}
+
+function dartsSessionCard(s, opts = {}) {
+  const day = s.dt.toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' });
+  const state = s.live ? '<span class="d-live">LÄUFT</span>'
+    : s.done ? '<span class="d-state">Beendet</span>'
+    : `<span class="cd">⏱ <b data-cd="${s.dt.getTime()}">${countdown(s.dt)}</b></span>`;
+  const rows = s.matches.map(m => `
+    <div class="d-match ${m.done ? 'done' : ''}">
+      ${dartsPlayer(m.p1)}
+      <div class="d-score">${m.sc ? `${m.sc[0]}<i>:</i>${m.sc[1]}` : '<span class="vs">vs</span>'}</div>
+      ${dartsPlayer(m.p2, true)}
+    </div>`).join('');
+  const rounds = [...new Set(s.matches.map(m => DARTS_ROUNDS[m.round]))].join(' / ');
+  return `<div class="card darts-card">
+    <div class="d-head"><div><b>${opts.noDay ? '' : day + ' · '}${fmtTime(s.dt)} Uhr</b><div class="sub">${esc(rounds)} · Best of ${DARTS_BEST_OF[s.matches[0].round]} Sätze</div></div>${state}</div>
+    ${rows}
+  </div>`;
+}
+
+// Ein Spiel im Turnierbaum
+function bracketMatch(M) {
+  const line = (p, sc) => {
+    if (!p) return `<div class="bp"><span class="sd"></span><span class="nm tbd">offen</span><span class="sc"></span></div>`;
+    return `<div class="bp ${M.win && M.win === p ? 'win' : M.win ? 'lose' : ''}">
+      <span class="sd">${esc(p.seed && p.seed !== '&nbsp;' ? p.seed : '')}</span><span class="nm">${esc(p.name)}</span><span class="sc">${sc ?? ''}</span></div>`;
+  };
+  const when = !M.win && M.dt ? `<div class="bm-when">${fmtDate(M.dt)} · ${fmtTime(M.dt)}</div>` : '';
+  return `<div class="bm ${M.win ? 'done' : ''}">${line(M.a, M.sa)}${line(M.b, M.sb)}${when}</div>`;
+}
+
+// Baum mit Verbindungslinien: Spalte = Runde
+function bracketTree(cols) {
+  return `<div class="bracket-scroll"><div class="bracket">${cols.map((c, i) => {
+    const last = i === cols.length - 1;
+    const slots = c.matches.map(M => `<div class="b-slot ${i ? 'in' : ''}">${bracketMatch(M)}</div>`);
+    let body = '';
+    if (last) body = slots.join('');
+    else for (let j = 0; j < slots.length; j += 2) body += `<div class="b-pair">${slots[j]}${slots[j + 1] ?? ''}</div>`;
+    return `<div class="b-col"><div class="b-title">${esc(c.title)}<span>Bo${DARTS_BEST_OF[c.r]}</span></div><div class="b-body">${body}</div></div>`;
+  }).join('')}</div></div>`;
+}
+
+// Kompakte Darts-Karte für die Startseite (nur während der WM)
+function dartsHomeCard(d) {
+  const sessions = dartsSessions(d.schedule);
+  const s = sessions.find(x => x.live) ?? sessions.find(x => !x.done && x.dt > Date.now());
+  if (d.champion) return `<div class="card darts-card"><div class="d-head"><b>🏆 Weltmeister ${d.year}</b></div><div class="d-champ">${esc(d.champion)}</div></div>`;
+  return s ? dartsSessionCard(s) : '';
 }
 
 // ---------- Wetter-Codes ----------
@@ -500,12 +706,17 @@ function weatherCard(p, compact = false) {
 // ---------- Seiten ----------
 const pages = {
   async home() {
-    const [f1, svw, lfc, weather] = await Promise.all([loadF1(), loadMatches('svw'), loadMatches('lfc'), loadWeather()]);
+    // Darts-WM nur in der WM-Zeit (Dezember bis Anfang Januar) auf der Startseite
+    const t = new Date(), wmTime = t.getMonth() === 11 || (t.getMonth() === 0 && t.getDate() <= 4);
+    const [f1, svw, lfc, weather, darts] = await Promise.all([loadF1(), loadMatches('svw'), loadMatches('lfc'), loadWeather(),
+      wmTime ? loadDarts().catch(() => null) : null]);
     const next = [svw[0], lfc[0]].filter(Boolean).sort((a, b) => a.dt - b.dt);
+    const dartsCard = darts ? dartsHomeCard(darts) : '';
     return `
       <div class="sections">
         <section><h2>Nächstes Rennen</h2>${raceCard(f1.next, false)}</section>
         <section><h2>Nächste Spiele</h2>${next.map(m => matchCard(m, { label: 'comp', withTeam: true })).join('') || '<div class="card">Keine Spiele gefunden</div>'}</section>
+        ${dartsCard ? `<section><h2>Darts-WM</h2>${dartsCard}</section>` : ''}
         <section><h2>Wetter jetzt</h2>${weather.map(p => weatherCard(p, true)).join('')}</section>
       </div>`;
   },
@@ -666,6 +877,64 @@ const pages = {
       <div class="match-list-grid">${cards || '<div class="card">Keine beendeten Spiele gefunden</div>'}</div>`;
   },
 
+  async darts() {
+    const d = await loadDarts();
+    if (!d || !d.schedule.length) return '<div class="card">Darts-WM-Daten konnten nicht geladen werden.</div>';
+    const now = Date.now();
+    const sessions = dartsSessions(d.schedule);
+    const dayKey = dt => dt.toDateString();
+    const first = sessions[0], last = sessions[sessions.length - 1];
+
+    // Kopf: Status der WM
+    let status;
+    if (d.champion) status = `<div class="d-champ">🏆 ${esc(d.champion)}</div><div class="sub">Weltmeister ${d.year} · nächste WM ab Mitte Dezember</div>`;
+    else if (first.dt > now) status = `<div class="next-label">Erstes Spiel am <b>${fmtDT(first.dt)}</b></div><div class="countdown" data-cd="${first.dt.getTime()}">${countdown(first.dt)}</div>`;
+    else {
+      const open = d.schedule.find(m => !m.done);
+      status = `<div class="next-label">Aktuell: <b>${open ? DARTS_ROUNDS[open.round] : 'Finale'}</b> · Finale am ${fmtDate(last.dt)}</div>`;
+    }
+    const head = `<div class="card darts-hero">
+      <div class="tag">PDC Darts-WM ${d.year - 1}/${String(d.year).slice(2)}</div>
+      <div class="title">🎯 Alexandra Palace, London</div>${status}</div>`;
+
+    // Aktuelle Spiele: laufender oder nächster Spieltag + letzte Ergebnisse
+    const cur = sessions.find(s => s.live) ?? sessions.find(s => !s.done && s.dt.getTime() + 6 * 3600e3 > now);
+    let current = '', results = '';
+    if (cur) {
+      const today = sessions.filter(s => dayKey(s.dt) === dayKey(cur.dt));
+      const label = dayKey(cur.dt) === new Date().toDateString() ? 'Heute' : cur.dt.toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' });
+      current = `<h2>${label === 'Heute' ? 'Heute' : 'Nächster Spieltag · ' + esc(label)}</h2>
+        <div class="match-list-grid">${today.map(s => dartsSessionCard(s, { noDay: true })).join('')}</div>`;
+    }
+    const doneDays = sessions.filter(s => s.done && (!cur || dayKey(s.dt) !== dayKey(cur.dt)));
+    if (doneDays.length) {
+      const lastDay = dayKey(doneDays[doneDays.length - 1].dt);
+      const ds = doneDays.filter(s => dayKey(s.dt) === lastDay);
+      results = `<h2>Letzte Ergebnisse</h2><div class="match-list-grid">${ds.map(s => dartsSessionCard(s)).join('')}</div>`;
+    }
+
+    // Turnierbaum: Sektion wählen
+    if (dartsPart === null) {
+      const r = d.rounds.findIndex(list => list.some(M => !M.win));
+      if (r < 0 || r >= 4) dartsPart = 'fin';
+      else {
+        const nextM = d.schedule.find(m => !m.done && m.round === r && m.p1.name);
+        const j = nextM ? d.rounds[r].findIndex(M => M.a?.name === nextM.p1.name || M.b?.name === nextM.p1.name) : -1;
+        dartsPart = j >= 0 ? Math.floor(j / (8 >> r)) : 0;
+      }
+    }
+    const chips = [...Array(8).keys(), 'fin'].map(p => `<button class="chip ${p === dartsPart ? 'active' : ''}" data-dpart="${p}">${p === 'fin' ? 'Finalrunde' : 'Sektion ' + (p + 1)}</button>`).join('');
+    const cols = dartsPart === 'fin'
+      ? [4, 5, 6].map(r => ({ r, title: DARTS_ROUNDS[r], matches: d.rounds[r] }))
+      : [0, 1, 2, 3].map(r => { const n = 8 >> r; return { r, title: DARTS_ROUNDS[r], matches: d.rounds[r].slice(dartsPart * n, dartsPart * n + n) }; });
+
+    return `${head}${current}${results}
+      <h2>Turnierbaum</h2>
+      <div class="chips">${chips}</div>
+      <div class="card bracket-card">${bracketTree(cols)}</div>
+      <div class="sub src">Daten: Wikipedia · Zeiten in deutscher Zeit · Zahl vor dem Namen = Setzplatz, Q = internationaler Qualifikant</div>`;
+  },
+
   async wetter() {
     const weather = await loadWeather();
     return `<div class="wx-grid">${weather.map(p => weatherCard(p)).join('')}</div>`;
@@ -674,10 +943,10 @@ const pages = {
 
 // ---------- Farbschema je Ansicht ----------
 function applyTheme() {
-  const theme = currentTab === 'f1' ? 'f1'
+  const theme = currentTab === 'f1' ? 'f1' : currentTab === 'darts' ? 'darts'
     : (['fussball', 'watching'].includes(currentTab) && footballTeam === 'lfc') ? 'lfc' : 'svw';
   document.body.dataset.theme = theme;
-  const colors = { svw: '#0b4d32', lfc: '#a5001c', f1: '#000000' };
+  const colors = { svw: '#0b4d32', lfc: '#a5001c', f1: '#000000', darts: '#0e0e0e' };
   document.querySelector('meta[name=theme-color]').content = colors[theme];
 }
 
@@ -743,6 +1012,9 @@ document.querySelector('.tabbar').addEventListener('click', e => {
 
 view.addEventListener('click', e => {
   const seg = e.target.closest('.seg-btn');
+  // Darts: Teil des Turnierbaums wählen
+  const dp = e.target.closest('[data-dpart]');
+  if (dp) { dartsPart = dp.dataset.dpart === 'fin' ? 'fin' : +dp.dataset.dpart; return render(); }
   if (seg) {
     footballTeam = seg.dataset.team;
     localStorage.setItem('team', footballTeam);

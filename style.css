@@ -36,6 +36,20 @@ body[data-theme="f1"] {
   --line: #2a2a2a;
 }
 
+/* Darts: dunkel mit Dartscheiben-Rot und -Grün */
+body[data-theme="darts"] {
+  --p-900: #ffffff;
+  --p-800: #c8102e;
+  --p-700: #ff4d5e;
+  --p-100: #1d1d1d;
+  --p-50:  #0e0e0e;
+  --card: #171717;
+  --text: #ffffff;
+  --muted: #9c9c9c;
+  --line: #2b2b2b;
+  --d-green: #1fa463;
+}
+
 * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 button, a { touch-action: manipulation; }
@@ -269,19 +283,19 @@ body[data-theme="lfc"] .league tr.t-bottom td.tp { background: #555; }
   position: fixed; inset: 0; z-index: -1; overflow: hidden; display: none;
   --tint: #06321f;
   background-color: var(--tint);
-  transition: background-color 1.2s ease;
+  transition: background-color 2.2s ease;
 }
 body.has-bg .bg-video { display: block; }
-.water-defs { position: absolute; width: 0; height: 0; }
 .logo-stage { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
-.logo-stage.rippling { filter: url(#water); }          /* Wasser-Verzerrung nur während des Wechsels */
+/* Sanftes Ineinander-Verschwimmen: das alte Logo wird unscharf und blasst aus, das neue wird scharf */
 .bg-logo {
   position: absolute; width: min(62vw, 46vh); max-height: 62vh; object-fit: contain;
-  opacity: 0; transform: scale(.94);
-  transition: opacity .9s ease, transform 1.4s ease;
-  filter: drop-shadow(0 10px 30px rgba(0, 0, 0, .5));
+  opacity: 0; transform: scale(1.03);
+  filter: blur(12px) drop-shadow(0 10px 30px rgba(0, 0, 0, .5));
+  transition: opacity 2.2s ease-in-out, filter 2.2s ease-in-out, transform 2.2s ease-in-out;
 }
-.bg-logo.show { opacity: .9; transform: scale(1); }
+.bg-logo.show { opacity: .9; transform: scale(1); filter: blur(0) drop-shadow(0 10px 30px rgba(0, 0, 0, .5)); }
+@media (prefers-reduced-motion: reduce) { .bg-logo { filter: drop-shadow(0 10px 30px rgba(0, 0, 0, .5)); transform: none; } }
 .bg-video::after { /* Vignette, damit die Karten lesbar bleiben */
   content: ""; position: absolute; inset: 0;
   background: radial-gradient(ellipse at center, rgba(0, 0, 0, .05) 30%, rgba(0, 0, 0, .65) 100%);
@@ -391,7 +405,74 @@ body.has-bg .team img { filter: drop-shadow(0 2px 4px rgba(0, 0, 0, .5)); }
 .tabbar button.active span { filter: none; }
 body[data-theme="f1"] .tabbar { background: #000; border-top-color: #222; }
 body[data-theme="f1"] .tabbar button.active { color: #000; background: #fff; }
-.tabbar button { flex: 1; min-height: 50px; max-width: 90px; }
+.tabbar button { flex: 1; min-height: 50px; max-width: 90px; min-width: 0; }
+body[data-theme="darts"] .tabbar { background: #0e0e0e; border-top-color: #222; }
+body[data-theme="darts"] .tabbar button.active { color: #fff; background: #c8102e; }
+
+/* ---------- Darts-WM ---------- */
+body[data-theme="darts"] .top { background: linear-gradient(135deg, #0e0e0e 55%, #3a0710); border-bottom: 1px solid #222; }
+body[data-theme="darts"] .top::after { background: repeating-linear-gradient(90deg, #c8102e 0 18px, #1fa463 18px 36px); opacity: .9; height: 3px; }
+body[data-theme="darts"] .tag { background: #c8102e; color: #fff; }
+body[data-theme="darts"] .countdown { background: #fff; color: #000; }
+body[data-theme="darts"] .cd b { color: #fff; }
+.darts-hero { border-left: 5px solid #c8102e; }
+.darts-hero .title { margin-bottom: 2px; }
+.d-champ { font-size: 1.3rem; font-weight: 900; color: #ffd34d; text-shadow: 0 0 10px rgba(255, 200, 40, .5); margin-top: 6px; }
+.darts-card { padding: 12px 12px 6px; }
+.d-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; margin-bottom: 6px; font-size: .9rem; }
+.d-head .cd { font-size: .8rem; }
+.d-live { background: #c8102e; color: #fff; font-size: .68rem; font-weight: 800; padding: 3px 8px; border-radius: 999px; letter-spacing: .06em; animation: pulse 1.6s ease-in-out infinite; white-space: nowrap; }
+@keyframes pulse { 50% { opacity: .55; } }
+.d-state { font-size: .7rem; color: var(--muted); border: 1px solid var(--line); padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+.d-match { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 8px; padding: 8px 0; border-top: 1px solid var(--line); }
+.d-pl { min-width: 0; font-size: .86rem; }
+.d-pl.r { text-align: right; }
+.d-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.d-pl.win .d-name { font-weight: 800; }
+.d-match.done .d-pl:not(.win) { color: var(--muted); }
+.d-seed { display: inline-block; min-width: 18px; margin: 0 5px; padding: 0 4px; border-radius: 4px; font-size: .66rem; font-weight: 800; text-align: center;
+  background: var(--d-green, #0f6b45); color: #fff; vertical-align: 1px; }
+.d-pl:not(.r) .d-seed { margin-left: 0; }
+.d-pl.r .d-seed { margin-right: 0; }
+.d-avg { display: block; font-size: .68rem; color: var(--muted); margin-top: 1px; }
+.d-score { font-family: ui-monospace, Consolas, monospace; font-weight: 800; font-size: 1.15rem; min-width: 52px; text-align: center; }
+.d-score i { font-style: normal; color: var(--muted); margin: 0 2px; }
+.d-score .vs { font-size: .75rem; color: var(--muted); font-family: inherit; font-weight: 600; }
+.tbd { color: var(--muted); font-style: italic; font-weight: 400; }
+body.has-bg .darts-card .d-match { border-top-color: rgba(255, 255, 255, .15); }
+body.has-bg .d-seed { background: #1fa463; }
+
+.chips { display: flex; gap: 6px; overflow-x: auto; padding: 2px 2px 8px; scrollbar-width: none; }
+.chips::-webkit-scrollbar { display: none; }
+.chip { flex: none; background: var(--card); color: var(--text); border: 1px solid var(--line); border-radius: 999px; padding: 7px 12px; font-size: .78rem; font-weight: 600; cursor: pointer; }
+.chip.active { background: #c8102e; border-color: #c8102e; color: #fff; }
+
+/* Turnierbaum: Spalten = Runden, Linien verbinden die Spiele */
+.bracket-card { padding: 10px 0; overflow: hidden; }
+.bracket-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; padding: 0 12px; }
+.bracket { display: flex; gap: 22px; min-width: max-content; }
+.b-col { display: flex; flex-direction: column; width: 172px; }
+.b-title { font-size: .7rem; font-weight: 800; text-transform: uppercase; letter-spacing: .08em; color: var(--p-700); padding-bottom: 6px; border-bottom: 2px solid var(--line); margin-bottom: 4px; display: flex; justify-content: space-between; }
+.b-title span { color: var(--muted); font-weight: 600; letter-spacing: 0; }
+.b-body { flex: 1; display: flex; flex-direction: column; }
+.b-pair { flex: 1; display: flex; flex-direction: column; position: relative; }
+.b-pair::after { /* Klammer, die zwei Spiele zum nächsten verbindet */
+  content: ""; position: absolute; right: -11px; top: 25%; bottom: 25%; width: 11px;
+  border: 2px solid #4a4a4a; border-left: none; border-radius: 0 6px 6px 0;
+}
+.b-slot { flex: 1; display: flex; align-items: center; padding: 4px 0; position: relative; }
+.b-slot.in::before { content: ""; position: absolute; left: -11px; top: 50%; width: 11px; border-top: 2px solid #4a4a4a; }
+.bm { width: 100%; background: #202020; border: 1px solid #333; border-radius: 8px; overflow: hidden; font-size: .76rem; }
+.bp { display: flex; align-items: center; gap: 5px; padding: 4px 6px; }
+.bp + .bp { border-top: 1px solid #2f2f2f; }
+.bp .sd { width: 16px; font-size: .62rem; font-weight: 800; color: var(--d-green, #1fa463); text-align: center; flex: none; }
+.bp .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bp .sc { font-family: ui-monospace, Consolas, monospace; font-weight: 800; min-width: 12px; text-align: right; }
+.bp.win { font-weight: 800; }
+.bp.win .sc { color: #fff; background: #c8102e; border-radius: 4px; padding: 0 4px; }
+.bp.lose { color: var(--muted); }
+.bm-when { font-size: .62rem; color: var(--muted); padding: 2px 6px 3px; border-top: 1px dashed #2f2f2f; }
+.src { text-align: center; margin: 6px 0 4px; font-size: .72rem; }
 
 /* ---------- Kleine Handys (z. B. iPhone SE, 320–360 px) ---------- */
 @media (max-width: 360px) {
@@ -408,7 +489,8 @@ body[data-theme="f1"] .tabbar button.active { color: #000; background: #fff; }
   .league .tn { max-width: 84px; }
   .league th, .league td { padding-left: 2px; padding-right: 2px; }
   .thumb { width: 108px; }
-  .tabbar button { font-size: .62rem; padding: 6px 2px; }
+  .tabbar button { font-size: .58rem; padding: 6px 1px; letter-spacing: -.01em; }
+  .tabbar { padding-left: 2px; padding-right: 2px; }
   .standing .num { min-width: 24px; }
   .wx-days { font-size: .68rem; }
   .mc-foot { font-size: .72rem; }
